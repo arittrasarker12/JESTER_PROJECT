@@ -1,0 +1,52 @@
+# SmartFuel Backend (FastAPI + SQLAlchemy + JWT + SQLite)
+
+Complete REST API backend for the **AI-Based SmartFuel** platform, built strictly according to the SmartFuel Software Requirements Specification (SRS).
+
+## Folder Structure
+
+```text
+smartfuel-backend/
+├── app/
+│   ├── ai/                  # Pluggable AI provider interface & rule-based fallback ("Basic estimate")
+│   ├── core/                # Config, salted PBKDF2 hashing, PyJWT auth (30-min expiry), RBAC, exceptions
+│   ├── db/                  # SQLAlchemy engine/session (SQLite + PostgreSQL-compatible) & seed script
+│   ├── models/              # All 16 SRS Section 7.4 ERD entities & integrity constraints
+│   ├── routers/             # Modular FastAPI routers (auth, stations, manager, customer, orders, delivery, admin, notifications, ai)
+│   ├── schemas/             # Pydantic v2 request/response models
+│   ├── services/            # Business logic, atomic stock reservation, order lifecycle, notifications, AI orchestration
+│   └── main.py              # FastAPI app factory, CORS, lifespan seeding, exception handlers
+├── tests/                   # Pytest suite verifying FRs, NFRs, concurrency, RBAC, AI integration & fallback
+├── requirements.txt
+└── README.md
+```
+
+## Quick Start
+
+```powershell
+cd C:\Users\PC\.gemini\antigravity\scratch\smartfuel-backend
+pip install -r requirements.txt
+uvicorn app.main:app --reload --port 8000
+```
+
+Interactive OpenAPI docs: `http://127.0.0.1:8000/docs`
+
+Default seeded Admin credentials (for development/demo; override via env vars `SMARTFUEL_ADMIN_EMAIL` / `SMARTFUEL_ADMIN_PASSWORD`):
+- Email: `admin@smartfuel.com`
+- Password: `Admin@12345`
+
+## AI Module Integration (`NFR-M1`, `AIR1–AIR8`)
+
+The backend does **not** duplicate the AI team member's ML model. Instead, `app/ai/interface.py` discovers an external Python package (`SMARTFUEL_AI_MODULE`, default `smartfuel_ai`) or an in-process provider registered via `register_ai_provider(...)` exposing:
+- `is_model_ready() -> bool`
+- `forecast(station_id, grade, sales_history, start_time, hours=24)`
+- `stockout(station_id, grade, available_litres, hourly_forecasts, start_time)`
+- `recommend(customer_lat, customer_lng, grade, candidates)`
+- `refuel(vehicle_id, tank_capacity_l, fillups, now)`
+
+Whenever no trained model is available or a station has fewer than 14 days of `SALES_RECORD` history (`AIR7`, `NFR-AI3`), `app/ai/fallback.py` automatically supplies rule-based estimates labelled `"Basic estimate"`.
+
+## Running Tests
+
+```powershell
+pytest -v
+```

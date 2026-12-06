@@ -1,0 +1,104 @@
+from datetime import datetime
+from typing import Optional
+
+from sqlalchemy import Boolean, CheckConstraint, DateTime, Float, ForeignKey, Integer, String
+from sqlalchemy.orm import Mapped, mapped_column, relationship
+
+from app.db.session import Base, utc_now
+
+
+class Prediction(Base):
+    """PREDICTION entity (SRS 7.4) - AI forecasts stored with model_version & label."""
+
+    __tablename__ = "predictions"
+
+    prediction_id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    station_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("stations.station_id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    grade_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("fuel_grades.grade_id"), nullable=False
+    )
+    window_start: Mapped[datetime] = mapped_column(DateTime, nullable=False)
+    window_end: Mapped[datetime] = mapped_column(DateTime, nullable=False)
+    predicted_litres: Mapped[float] = mapped_column(Float, nullable=False)
+    lower: Mapped[float] = mapped_column(Float, nullable=False)
+    upper: Mapped[float] = mapped_column(Float, nullable=False)
+    model_version: Mapped[str] = mapped_column(String(80), nullable=False)
+    label: Mapped[str] = mapped_column(String(40), nullable=False, default="Prediction")
+    generated_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, default=utc_now)
+
+    station = relationship("Station", back_populates="predictions")
+    fuel_grade = relationship("FuelGrade")
+
+
+class Alert(Base):
+    """ALERT entity (SRS 7.4) - stock-out warnings when time-to-stock-out < threshold."""
+
+    __tablename__ = "alerts"
+
+    alert_id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    station_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("stations.station_id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    grade_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("fuel_grades.grade_id"), nullable=False
+    )
+    type: Mapped[str] = mapped_column(String(50), nullable=False)
+    message: Mapped[str] = mapped_column(String(500), nullable=False)
+    predicted_hours_remaining: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, default=utc_now)
+    acknowledged: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+
+    station = relationship("Station", back_populates="alerts")
+    fuel_grade = relationship("FuelGrade")
+
+
+class Rating(Base):
+    """RATING entity (SRS 7.4) - 1 to 5 score + optional comment."""
+
+    __tablename__ = "ratings"
+    __table_args__ = (
+        CheckConstraint("score >= 1 AND score <= 5", name="ck_rating_score_1_5"),
+    )
+
+    rating_id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    user_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("users.user_id", ondelete="CASCADE"), nullable=False
+    )
+    station_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("stations.station_id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    score: Mapped[int] = mapped_column(Integer, nullable=False)
+    comment: Mapped[Optional[str]] = mapped_column(String(1000), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, default=utc_now)
+
+    user = relationship("User", back_populates="ratings")
+    station = relationship("Station", back_populates="ratings")
+
+
+class Notification(Base):
+    """NOTIFICATION entity (SRS 7.4) - in-app notifications."""
+
+    __tablename__ = "notifications"
+
+    notification_id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    user_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("users.user_id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    type: Mapped[str] = mapped_column(String(50), nullable=False)
+    message: Mapped[str] = mapped_column(String(500), nullable=False)
+    is_read: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, default=utc_now)
+
+    user = relationship("User", back_populates="notifications")
+
+
+class AppSetting(Base):
+    """APP_SETTING entity (SRS 7.4) - Admin-managed key-value settings."""
+
+    __tablename__ = "app_settings"
+
+    setting_key: Mapped[str] = mapped_column(String(80), primary_key=True)
+    setting_value: Mapped[str] = mapped_column(String(255), nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, default=utc_now)
