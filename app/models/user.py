@@ -89,6 +89,7 @@ class DeliveryPartner(Base):
     user = relationship("User", back_populates="delivery_partner_profile", foreign_keys=[user_id])
     verifier = relationship("User", foreign_keys=[verified_by])
     orders = relationship("FuelOrder", back_populates="delivery_partner")
+    ratings = relationship("Rating", back_populates="delivery_partner", cascade="all, delete-orphan")
 
 
 class Vehicle(Base):

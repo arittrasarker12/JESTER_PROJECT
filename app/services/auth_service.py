@@ -46,10 +46,35 @@ def _format_lockout_message(locked_until: datetime, now: datetime) -> str:
     )
 
 
-def _build_partner_summary(partner: DeliveryPartner | None) -> DeliveryPartnerSummary | None:
+def _build_partner_summary(
+    db: Session,
+    partner: DeliveryPartner | None,
+) -> DeliveryPartnerSummary | None:
     if not partner:
         return None
-    return DeliveryPartnerSummary.model_validate(partner)
+    from sqlalchemy import func
+
+    stats = (
+        db.query(func.avg(Rating.score), func.count(Rating.rating_id))
+        .filter(
+            Rating.partner_id == partner.partner_id,
+            Rating.rating_type == "delivery_partner",
+        )
+        .first()
+    )
+    avg = round(float(stats[0]), 2) if stats and stats[0] is not None else 0.0
+    total = int(stats[1]) if stats else 0
+    return DeliveryPartnerSummary(
+        partner_id=partner.partner_id,
+        vehicle_type=partner.vehicle_type,
+        plate_no=partner.plate_no,
+        licence_no=partner.licence_no,
+        verification_status=partner.verification_status,
+        rejection_reason=partner.rejection_reason,
+        is_available=partner.is_available,
+        average_rating=avg,
+        total_ratings=total,
+    )
 
 
 def register_user(db: Session, payload: UserRegisterRequest) -> TokenResponse:
@@ -122,7 +147,7 @@ def register_user(db: Session, payload: UserRegisterRequest) -> TokenResponse:
         access_token=token,
         expires_in_minutes=settings.ACCESS_TOKEN_EXPIRE_MINUTES,
         user=UserOut.model_validate(user),
-        delivery_partner=_build_partner_summary(partner),
+        delivery_partner=_build_partner_summary(db, partner),
     )
 
 
@@ -231,7 +256,7 @@ def login_user(db: Session, payload: UserLoginRequest) -> TokenResponse:
         access_token=token,
         expires_in_minutes=settings.ACCESS_TOKEN_EXPIRE_MINUTES,
         user=UserOut.model_validate(user),
-        delivery_partner=_build_partner_summary(partner),
+        delivery_partner=_build_partner_summary(db, partner),
     )
 
 
@@ -245,7 +270,7 @@ def get_profile(db: Session, user: User) -> AuthProfileResponse:
         )
     return AuthProfileResponse(
         user=UserOut.model_validate(user),
-        delivery_partner=_build_partner_summary(partner),
+        delivery_partner=_build_partner_summary(db, partner),
     )
 
 

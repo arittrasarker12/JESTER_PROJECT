@@ -55,26 +55,45 @@ class Alert(Base):
 
 
 class Rating(Base):
-    """RATING entity (SRS 7.4) - 1 to 5 score + optional comment."""
+    """RATING entity (SRS 7.4 + Delivery Partner extension) - 1 to 5 score + optional comment."""
 
     __tablename__ = "ratings"
     __table_args__ = (
         CheckConstraint("score >= 1 AND score <= 5", name="ck_rating_score_1_5"),
+        CheckConstraint(
+            "rating_type IN ('station', 'delivery_partner')",
+            name="ck_rating_type",
+        ),
+        CheckConstraint(
+            "(rating_type = 'station' AND station_id IS NOT NULL AND partner_id IS NULL AND order_id IS NULL) "
+            "OR (rating_type = 'delivery_partner' AND partner_id IS NOT NULL AND order_id IS NOT NULL AND station_id IS NULL)",
+            name="ck_rating_target_consistency",
+        ),
     )
 
     rating_id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     user_id: Mapped[int] = mapped_column(
         Integer, ForeignKey("users.user_id", ondelete="CASCADE"), nullable=False
     )
-    station_id: Mapped[int] = mapped_column(
-        Integer, ForeignKey("stations.station_id", ondelete="CASCADE"), nullable=False, index=True
+    station_id: Mapped[Optional[int]] = mapped_column(
+        Integer, ForeignKey("stations.station_id", ondelete="CASCADE"), nullable=True, index=True
     )
+    partner_id: Mapped[Optional[int]] = mapped_column(
+        Integer, ForeignKey("delivery_partners.partner_id", ondelete="CASCADE"), nullable=True, index=True
+    )
+    order_id: Mapped[Optional[int]] = mapped_column(
+        Integer, ForeignKey("fuel_orders.order_id", ondelete="CASCADE"), nullable=True, unique=True
+    )
+    rating_type: Mapped[str] = mapped_column(String(30), nullable=False, default="station")
     score: Mapped[int] = mapped_column(Integer, nullable=False)
     comment: Mapped[Optional[str]] = mapped_column(String(1000), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, default=utc_now)
+    updated_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
 
     user = relationship("User", back_populates="ratings")
     station = relationship("Station", back_populates="ratings")
+    delivery_partner = relationship("DeliveryPartner", back_populates="ratings")
+    order = relationship("FuelOrder", back_populates="delivery_rating")
 
 
 class Notification(Base):

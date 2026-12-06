@@ -100,3 +100,4 @@ class FuelOrder(Base):
     fuel_grade = relationship("FuelGrade")
     delivery_partner = relationship("DeliveryPartner", back_populates="orders")
     sales_record = relationship("SalesRecord", back_populates="order", uselist=False)
+    delivery_rating = relationship("Rating", back_populates="order", uselist=False)

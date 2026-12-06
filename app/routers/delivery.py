@@ -1,12 +1,14 @@
 from fastapi import APIRouter, Depends
 from sqlalchemy.orm import Session
 
-from app.core.security import require_roles
+from app.core.security import get_current_user, require_roles
 from app.db.session import get_db
 from app.models.user import User
 from app.schemas.auth import DeliveryPartnerSummary
 from app.schemas.order import (
     DeliveryHistoryResponse,
+    DeliveryPartnerDashboardOut,
+    DeliveryPartnerRatingProfileOut,
     DeliveryStatusUpdateRequest,
     OrderOut,
     PartnerAvailabilityRequest,
@@ -77,3 +79,34 @@ def delivery_history(
 ):
     """View completed deliveries and cash/fee totals (FR-DP4)."""
     return order_service.get_partner_delivery_history(db, user=current_user)
+
+
+@router.get("/dashboard", response_model=DeliveryPartnerDashboardOut)
+def delivery_dashboard(
+    current_user: User = Depends(require_roles("delivery_partner")),
+    db: Session = Depends(get_db),
+):
+    """View Delivery Partner's own dashboard, average rating, total ratings, and review history."""
+    return order_service.get_delivery_partner_dashboard(db, user=current_user)
+
+
+@router.get("/ratings", response_model=DeliveryPartnerRatingProfileOut)
+def my_delivery_ratings(
+    current_user: User = Depends(require_roles("delivery_partner")),
+    db: Session = Depends(get_db),
+):
+    """View the authenticated Delivery Partner's own 5-star rating profile and customer reviews."""
+    dashboard = order_service.get_delivery_partner_dashboard(db, user=current_user)
+    return order_service.get_delivery_partner_rating_profile(
+        db, partner_id=dashboard.partner.partner_id
+    )
+
+
+@router.get("/partners/{partner_id}/ratings", response_model=DeliveryPartnerRatingProfileOut)
+def get_partner_rating_profile(
+    partner_id: int,
+    _current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """View any Delivery Partner's 5-star average rating, total ratings, and customer reviews."""
+    return order_service.get_delivery_partner_rating_profile(db, partner_id=partner_id)

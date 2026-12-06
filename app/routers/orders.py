@@ -7,6 +7,8 @@ from app.core.security import require_roles
 from app.db.session import get_db
 from app.models.user import User
 from app.schemas.order import (
+    DeliveryRatingCreateRequest,
+    DeliveryRatingOut,
     OrderCancelRequest,
     OrderCreateRequest,
     OrderOut,
@@ -70,4 +72,46 @@ def cancel_order(
     """Cancel an order not yet picked up and release reserved stock (FR-O5)."""
     return order_service.cancel_customer_order(
         db, customer=current_user, order_id=order_id, payload=payload
+    )
+
+
+@router.post(
+    "/{order_id}/delivery-rating",
+    response_model=DeliveryRatingOut,
+    status_code=status.HTTP_201_CREATED,
+)
+def rate_order_delivery_partner(
+    order_id: int,
+    payload: DeliveryRatingCreateRequest,
+    current_user: User = Depends(require_roles("customer")),
+    db: Session = Depends(get_db),
+):
+    """Submit a 1-5 star rating and optional review for the assigned delivery partner after delivery."""
+    return order_service.rate_delivery_partner(
+        db, customer=current_user, order_id=order_id, payload=payload
+    )
+
+
+@router.put("/{order_id}/delivery-rating", response_model=DeliveryRatingOut)
+def update_order_delivery_partner_rating(
+    order_id: int,
+    payload: DeliveryRatingCreateRequest,
+    current_user: User = Depends(require_roles("customer")),
+    db: Session = Depends(get_db),
+):
+    """Update the customer's existing delivery partner rating for a delivered order."""
+    return order_service.update_delivery_partner_rating(
+        db, customer=current_user, order_id=order_id, payload=payload
+    )
+
+
+@router.get("/{order_id}/delivery-rating", response_model=DeliveryRatingOut)
+def get_order_delivery_partner_rating(
+    order_id: int,
+    current_user: User = Depends(require_roles("customer")),
+    db: Session = Depends(get_db),
+):
+    """View the customer's submitted delivery partner rating for a delivered order."""
+    return order_service.get_order_delivery_rating(
+        db, customer=current_user, order_id=order_id
     )

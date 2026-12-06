@@ -51,6 +51,12 @@ Whenever no trained model is available or a station has fewer than 14 days of `S
 - **JWT Sessions (`NFR-S5`):** HS256 tokens with a 30-minute expiry (`SMARTFUEL_TOKEN_EXPIRE_MINUTES`).
 - **Account Lockout Protection:** After `5` consecutive incorrect password attempts (`SMARTFUEL_MAX_LOGIN_ATTEMPTS`), the account is locked for `15` minutes (`SMARTFUEL_LOCKOUT_MINUTES`, stored in `users.failed_login_attempts` and `users.locked_until`) across all 4 roles (`admin`, `customer`, `manager`, `delivery_partner`). Even a correct password is rejected during the lockout window (HTTP `423 ACCOUNT_LOCKED` with remaining time). After 15 minutes, the account automatically unlocks, and successful login resets the counter to `0`. Atomic SQL updates prevent race conditions and failed responses do not reveal whether an email exists.
 
+## Delivery Partner Rating System
+
+- **Shared `ratings` Table (`rating_type`: `'station'` | `'delivery_partner'`):** Extends the existing `Rating` model with `partner_id`, `order_id` (unique per order), `rating_type`, and `updated_at` while keeping all station ratings intact.
+- **Customer Rating Endpoints:** `POST /api/orders/{order_id}/delivery-rating` (1–5 stars + optional review, only after `delivered`), `PUT /api/orders/{order_id}/delivery-rating` (update existing rating), and `GET /api/orders/{order_id}/delivery-rating`. `OrderOut` exposes `can_rate_delivery_partner`, `delivery_rating`, and `delivery_partner.average_rating`.
+- **Delivery Partner Rating Profile & Dashboard:** `GET /api/delivery/partners/{partner_id}/ratings` (5-star average, total ratings, star breakdown, and reviews), `GET /api/delivery/ratings` (partner's own reviews), and `GET /api/delivery/dashboard` (per-partner isolated metrics & review history).
+
 ## Running Tests
 
 ```powershell

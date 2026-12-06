@@ -154,7 +154,10 @@ def build_station_out(
 
     rating_stats = (
         db.query(func.avg(Rating.score), func.count(Rating.rating_id))
-        .filter(Rating.station_id == station.station_id)
+        .filter(
+            Rating.station_id == station.station_id,
+            Rating.rating_type == "station",
+        )
         .first()
     )
     avg_rating = round(float(rating_stats[0]), 2) if rating_stats and rating_stats[0] is not None else None
@@ -659,6 +662,9 @@ def rate_station(
     rating = Rating(
         user_id=user.user_id,
         station_id=station_id,
+        partner_id=None,
+        order_id=None,
+        rating_type="station",
         score=payload.score,
         comment=payload.comment.strip() if payload.comment else None,
         created_at=utc_now(),
@@ -684,7 +690,10 @@ def list_station_ratings(db: Session, station_id: int) -> list[RatingOut]:
     rows = (
         db.query(Rating, User.name)
         .join(User, User.user_id == Rating.user_id)
-        .filter(Rating.station_id == station_id)
+        .filter(
+            Rating.station_id == station_id,
+            Rating.rating_type == "station",
+        )
         .order_by(Rating.created_at.desc())
         .all()
     )

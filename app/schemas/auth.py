@@ -62,6 +62,8 @@ class DeliveryPartnerSummary(BaseModel):
     verification_status: str
     rejection_reason: Optional[str] = None
     is_available: bool
+    average_rating: float = 0.0
+    total_ratings: int = 0
 
 
 class AuthProfileResponse(BaseModel):

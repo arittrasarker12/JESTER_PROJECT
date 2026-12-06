@@ -1,7 +1,9 @@
 from datetime import datetime
 from typing import Literal, Optional
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
+
+from app.schemas.auth import DeliveryPartnerSummary
 
 
 class OrderCreateRequest(BaseModel):
@@ -49,6 +51,59 @@ class DeliveryPartnerBrief(BaseModel):
     phone: str
     vehicle_type: str
     plate_no: str
+    average_rating: float = 0.0
+    total_ratings: int = 0
+
+
+class DeliveryRatingCreateRequest(BaseModel):
+    score: int = Field(..., ge=1, le=5)
+    comment: Optional[str] = Field(None, max_length=1000)
+
+
+class DeliveryRatingOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    rating_id: int
+    order_id: int
+    partner_id: int
+    partner_name: Optional[str] = None
+    customer_id: int
+    customer_name: Optional[str] = None
+    score: int
+    comment: Optional[str] = None
+    created_at: datetime
+    updated_at: Optional[datetime] = None
+    partner_average_rating: float = 0.0
+    partner_total_ratings: int = 0
+
+
+class DeliveryPartnerRatingProfileOut(BaseModel):
+    partner_id: int
+    name: str
+    vehicle_type: str
+    plate_no: str
+    verification_status: str
+    average_rating: float = 0.0
+    max_stars: int = 5
+    average_rating_display: str
+    total_ratings: int = 0
+    star_distribution: dict[int, int]
+    reviews: list[DeliveryRatingOut] = []
+
+
+class DeliveryPartnerDashboardOut(BaseModel):
+    partner: DeliveryPartnerSummary
+    active_orders_count: int
+    completed_deliveries_count: int
+    total_litres_delivered: float
+    total_delivery_fees_earned: float
+    total_cash_collected: float
+    average_rating: float = 0.0
+    max_stars: int = 5
+    average_rating_display: str
+    total_ratings: int = 0
+    star_distribution: dict[int, int]
+    reviews: list[DeliveryRatingOut] = []
 
 
 class OrderOut(BaseModel):
@@ -77,6 +132,8 @@ class OrderOut(BaseModel):
     status_label: str
     reason: Optional[str] = None
     cash_collected: bool
+    can_rate_delivery_partner: bool = False
+    delivery_rating: Optional[DeliveryRatingOut] = None
     placed_at: datetime
     accepted_at: Optional[datetime] = None
     ready_at: Optional[datetime] = None
@@ -92,4 +149,6 @@ class DeliveryHistoryResponse(BaseModel):
     total_litres_delivered: float
     total_delivery_fees_earned: float
     total_cash_collected: float
+    average_rating: float = 0.0
+    total_ratings: int = 0
     deliveries: list[OrderOut]

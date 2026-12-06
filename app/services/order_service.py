@@ -1,16 +1,22 @@
 from typing import Optional
 
-from sqlalchemy import update
+from sqlalchemy import func, update
 from sqlalchemy.orm import Session
 
 from app.core.exceptions import ConflictError, ForbiddenError, NotFoundError, ValidationError
 from app.db.session import utc_now
+from app.models.ai_system import Rating
 from app.models.order import ORDER_STATUS_LABELS, FuelOrder
 from app.models.station import FuelGrade, Inventory, InventoryLog, SalesRecord, Station
 from app.models.user import DeliveryPartner, User
+from app.schemas.auth import DeliveryPartnerSummary
 from app.schemas.order import (
     DeliveryHistoryResponse,
     DeliveryPartnerBrief,
+    DeliveryPartnerDashboardOut,
+    DeliveryPartnerRatingProfileOut,
+    DeliveryRatingCreateRequest,
+    DeliveryRatingOut,
     DeliveryStatusUpdateRequest,
     OrderCancelRequest,
     OrderCreateRequest,
@@ -25,6 +31,61 @@ from app.services.ai_service import (
 )
 from app.services.notification_service import create_notification
 from app.services.station_service import get_latest_prices_map
+
+
+def get_partner_rating_stats(
+    db: Session,
+    partner_id: int,
+) -> tuple[float, int, dict[int, int]]:
+    """Return (average_rating, total_ratings, star_distribution) for a delivery partner."""
+    rows = (
+        db.query(Rating.score, func.count(Rating.rating_id))
+        .filter(
+            Rating.partner_id == partner_id,
+            Rating.rating_type == "delivery_partner",
+        )
+        .group_by(Rating.score)
+        .all()
+    )
+    dist: dict[int, int] = {5: 0, 4: 0, 3: 0, 2: 0, 1: 0}
+    total = 0
+    weighted_sum = 0
+    for score, count in rows:
+        cnt = int(count)
+        dist[int(score)] = cnt
+        total += cnt
+        weighted_sum += int(score) * cnt
+    avg = round(weighted_sum / total, 2) if total > 0 else 0.0
+    return avg, total, dist
+
+
+def serialize_delivery_rating(db: Session, rating: Rating) -> DeliveryRatingOut:
+    partner = (
+        db.query(DeliveryPartner)
+        .filter(DeliveryPartner.partner_id == rating.partner_id)
+        .first()
+    )
+    partner_user = (
+        db.query(User).filter(User.user_id == partner.user_id).first()
+        if partner
+        else None
+    )
+    customer = db.query(User).filter(User.user_id == rating.user_id).first()
+    avg, total, _ = get_partner_rating_stats(db, rating.partner_id) if rating.partner_id else (0.0, 0, {})
+    return DeliveryRatingOut(
+        rating_id=rating.rating_id,
+        order_id=rating.order_id,  # type: ignore[arg-type]
+        partner_id=rating.partner_id,  # type: ignore[arg-type]
+        partner_name=partner_user.name if partner_user else None,
+        customer_id=rating.user_id,
+        customer_name=customer.name if customer else None,
+        score=rating.score,
+        comment=rating.comment,
+        created_at=rating.created_at,
+        updated_at=rating.updated_at,
+        partner_average_rating=avg,
+        partner_total_ratings=total,
+    )
 
 
 def _extract_drop_off_area(address: Optional[str]) -> Optional[str]:
@@ -78,13 +139,36 @@ def serialize_order(
         if partner:
             p_user = db.query(User).filter(User.user_id == partner.user_id).first()
             if p_user:
+                p_avg, p_total, _ = get_partner_rating_stats(db, partner.partner_id)
                 partner_brief = DeliveryPartnerBrief(
                     partner_id=partner.partner_id,
                     name=p_user.name,
                     phone=p_user.phone,
                     vehicle_type=partner.vehicle_type,
                     plate_no=partner.plate_no,
+                    average_rating=p_avg,
+                    total_ratings=p_total,
                 )
+
+    existing_rating = (
+        db.query(Rating)
+        .filter(
+            Rating.order_id == order.order_id,
+            Rating.rating_type == "delivery_partner",
+        )
+        .first()
+    )
+    delivery_rating_out = (
+        serialize_delivery_rating(db, existing_rating)
+        if existing_rating is not None and viewer_role != "delivery_partner"
+        else None
+    )
+    can_rate = (
+        viewer_role == "customer"
+        and order.status == "delivered"
+        and order.partner_id is not None
+        and existing_rating is None
+    )
 
     fuel_cost = round(order.litres * order.price_per_litre, 2)
     return OrderOut(
@@ -113,6 +197,8 @@ def serialize_order(
         status_label=ORDER_STATUS_LABELS.get(order.status, order.status),
         reason=order.reason,
         cash_collected=order.cash_collected,
+        can_rate_delivery_partner=can_rate,
+        delivery_rating=delivery_rating_out,
         placed_at=order.placed_at,
         accepted_at=order.accepted_at,
         ready_at=order.ready_at,
@@ -845,10 +931,253 @@ def get_partner_delivery_history(db: Session, *, user: User) -> DeliveryHistoryR
         .all()
     )
     completed = [o for o in orders if o.status == "delivered"]
+    avg_rating, total_ratings, _ = get_partner_rating_stats(db, partner.partner_id)
     return DeliveryHistoryResponse(
         total_completed_deliveries=len(completed),
         total_litres_delivered=round(sum(o.litres for o in completed), 2),
         total_delivery_fees_earned=round(sum(o.delivery_fee for o in completed), 2),
         total_cash_collected=round(sum(o.total_amount for o in completed if o.cash_collected), 2),
+        average_rating=avg_rating,
+        total_ratings=total_ratings,
         deliveries=[serialize_order(db, o, viewer_role="delivery_partner") for o in orders],
+    )
+
+
+# --- Delivery Partner Rating System ---
+
+def _validate_customer_delivered_order(
+    db: Session,
+    *,
+    customer: User,
+    order_id: int,
+) -> FuelOrder:
+    order = db.query(FuelOrder).filter(FuelOrder.order_id == order_id).first()
+    if not order:
+        raise NotFoundError("Order not found.")
+    if order.customer_id != customer.user_id:
+        raise ForbiddenError("You can only rate delivery partners for your own orders.")
+    if order.status != "delivered":
+        raise ConflictError(
+            f"You can only rate a delivery partner after the order is delivered (current status: '{order.status}')."
+        )
+    if order.partner_id is None:
+        raise ConflictError("No delivery partner was assigned to this order.")
+    return order
+
+
+def rate_delivery_partner(
+    db: Session,
+    *,
+    customer: User,
+    order_id: int,
+    payload: DeliveryRatingCreateRequest,
+) -> DeliveryRatingOut:
+    """Submit a 1-5 star rating and optional review for the assigned delivery partner."""
+    order = _validate_customer_delivered_order(db, customer=customer, order_id=order_id)
+
+    existing = (
+        db.query(Rating)
+        .filter(
+            Rating.order_id == order.order_id,
+            Rating.rating_type == "delivery_partner",
+        )
+        .first()
+    )
+    if existing:
+        raise ConflictError(
+            "You have already rated the delivery partner for this order. Update the existing rating instead."
+        )
+
+    clean_comment = payload.comment.strip() if payload.comment else None
+    if clean_comment == "":
+        clean_comment = None
+
+    rating = Rating(
+        user_id=customer.user_id,
+        station_id=None,
+        partner_id=order.partner_id,
+        order_id=order.order_id,
+        rating_type="delivery_partner",
+        score=payload.score,
+        comment=clean_comment,
+        created_at=utc_now(),
+        updated_at=None,
+    )
+    db.add(rating)
+
+    partner = (
+        db.query(DeliveryPartner)
+        .filter(DeliveryPartner.partner_id == order.partner_id)
+        .first()
+    )
+    if partner:
+        create_notification(
+            db,
+            user_id=partner.user_id,
+            notif_type="delivery_rated",
+            message=f"You received a {payload.score}-star rating for order #{order.order_id}.",
+        )
+
+    db.commit()
+    db.refresh(rating)
+    return serialize_delivery_rating(db, rating)
+
+
+def update_delivery_partner_rating(
+    db: Session,
+    *,
+    customer: User,
+    order_id: int,
+    payload: DeliveryRatingCreateRequest,
+) -> DeliveryRatingOut:
+    """Update an existing delivery partner rating for a delivered order."""
+    order = _validate_customer_delivered_order(db, customer=customer, order_id=order_id)
+
+    rating = (
+        db.query(Rating)
+        .filter(
+            Rating.order_id == order.order_id,
+            Rating.rating_type == "delivery_partner",
+        )
+        .first()
+    )
+    if not rating:
+        raise NotFoundError("No rating found for this order yet.")
+    if rating.user_id != customer.user_id:
+        raise ForbiddenError("You can only update your own rating.")
+
+    clean_comment = payload.comment.strip() if payload.comment else None
+    if clean_comment == "":
+        clean_comment = None
+
+    rating.score = payload.score
+    rating.comment = clean_comment
+    rating.updated_at = utc_now()
+    db.commit()
+    db.refresh(rating)
+    return serialize_delivery_rating(db, rating)
+
+
+def get_order_delivery_rating(
+    db: Session,
+    *,
+    customer: User,
+    order_id: int,
+) -> DeliveryRatingOut:
+    order = db.query(FuelOrder).filter(FuelOrder.order_id == order_id).first()
+    if not order:
+        raise NotFoundError("Order not found.")
+    if order.customer_id != customer.user_id:
+        raise ForbiddenError("You can only view ratings for your own orders.")
+
+    rating = (
+        db.query(Rating)
+        .filter(
+            Rating.order_id == order.order_id,
+            Rating.rating_type == "delivery_partner",
+        )
+        .first()
+    )
+    if not rating:
+        raise NotFoundError("No delivery partner rating submitted for this order.")
+    return serialize_delivery_rating(db, rating)
+
+
+def get_delivery_partner_rating_profile(
+    db: Session,
+    *,
+    partner_id: int,
+) -> DeliveryPartnerRatingProfileOut:
+    """Return a Delivery Partner's 5-star average, total count, star breakdown, and reviews."""
+    partner = (
+        db.query(DeliveryPartner)
+        .filter(DeliveryPartner.partner_id == partner_id)
+        .first()
+    )
+    if not partner:
+        raise NotFoundError("Delivery partner not found.")
+    user = db.query(User).filter(User.user_id == partner.user_id).first()
+    if not user or user.status == "deleted":
+        raise NotFoundError("Delivery partner not found.")
+
+    avg, total, dist = get_partner_rating_stats(db, partner.partner_id)
+    review_rows = (
+        db.query(Rating)
+        .filter(
+            Rating.partner_id == partner.partner_id,
+            Rating.rating_type == "delivery_partner",
+        )
+        .order_by(Rating.created_at.desc(), Rating.rating_id.desc())
+        .all()
+    )
+    reviews = [serialize_delivery_rating(db, r) for r in review_rows]
+
+    return DeliveryPartnerRatingProfileOut(
+        partner_id=partner.partner_id,
+        name=user.name,
+        vehicle_type=partner.vehicle_type,
+        plate_no=partner.plate_no,
+        verification_status=partner.verification_status,
+        average_rating=avg,
+        max_stars=5,
+        average_rating_display=f"{avg:.1f} / 5" if total > 0 else "No ratings yet",
+        total_ratings=total,
+        star_distribution=dist,
+        reviews=reviews,
+    )
+
+
+def get_delivery_partner_dashboard(
+    db: Session,
+    *,
+    user: User,
+) -> DeliveryPartnerDashboardOut:
+    """Return Delivery Partner's own dashboard including delivery totals and ratings."""
+    partner = _get_partner_profile(db, user)
+    profile = get_delivery_partner_rating_profile(db, partner_id=partner.partner_id)
+
+    active_count = (
+        db.query(FuelOrder)
+        .filter(
+            FuelOrder.partner_id == partner.partner_id,
+            FuelOrder.status.in_(["accepted", "ready", "out_for_delivery"]),
+        )
+        .count()
+    )
+    completed_orders = (
+        db.query(FuelOrder)
+        .filter(
+            FuelOrder.partner_id == partner.partner_id,
+            FuelOrder.status == "delivered",
+        )
+        .all()
+    )
+
+    partner_summary = DeliveryPartnerSummary(
+        partner_id=partner.partner_id,
+        vehicle_type=partner.vehicle_type,
+        plate_no=partner.plate_no,
+        licence_no=partner.licence_no,
+        verification_status=partner.verification_status,
+        rejection_reason=partner.rejection_reason,
+        is_available=partner.is_available,
+        average_rating=profile.average_rating,
+        total_ratings=profile.total_ratings,
+    )
+
+    return DeliveryPartnerDashboardOut(
+        partner=partner_summary,
+        active_orders_count=active_count,
+        completed_deliveries_count=len(completed_orders),
+        total_litres_delivered=round(sum(o.litres for o in completed_orders), 2),
+        total_delivery_fees_earned=round(sum(o.delivery_fee for o in completed_orders), 2),
+        total_cash_collected=round(
+            sum(o.total_amount for o in completed_orders if o.cash_collected), 2
+        ),
+        average_rating=profile.average_rating,
+        max_stars=5,
+        average_rating_display=profile.average_rating_display,
+        total_ratings=profile.total_ratings,
+        star_distribution=profile.star_distribution,
+        reviews=profile.reviews,
     )
