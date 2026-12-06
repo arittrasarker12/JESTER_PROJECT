@@ -33,6 +33,29 @@ class Settings:
         os.getenv("SMARTFUEL_LOCKOUT_MINUTES", "15")
     )
 
+    # Password Reset & Rate Limiting settings
+    PASSWORD_RESET_EXPIRE_MINUTES: int = int(
+        os.getenv("SMARTFUEL_RESET_EXPIRE_MINUTES", "20")
+    )
+    PASSWORD_RESET_RATE_LIMIT_MAX: int = int(
+        os.getenv("SMARTFUEL_RESET_RATE_LIMIT_MAX", "3")
+    )
+    PASSWORD_RESET_RATE_LIMIT_WINDOW_MINUTES: int = int(
+        os.getenv("SMARTFUEL_RESET_RATE_WINDOW_MINUTES", "15")
+    )
+    FRONTEND_RESET_URL: str = os.getenv(
+        "SMARTFUEL_FRONTEND_RESET_URL", "http://localhost:3000/reset-password"
+    )
+
+    # Email / SMTP Delivery settings (configured via environment variables)
+    EMAIL_ENABLED: bool = os.getenv("SMARTFUEL_EMAIL_ENABLED", "false").lower() == "true"
+    SMTP_HOST: str = os.getenv("SMARTFUEL_SMTP_HOST", "")
+    SMTP_PORT: int = int(os.getenv("SMARTFUEL_SMTP_PORT", "587"))
+    SMTP_USERNAME: str = os.getenv("SMARTFUEL_SMTP_USERNAME", "")
+    SMTP_PASSWORD: str = os.getenv("SMARTFUEL_SMTP_PASSWORD", "")
+    SMTP_USE_TLS: bool = os.getenv("SMARTFUEL_SMTP_USE_TLS", "true").lower() == "true"
+    EMAIL_FROM: str = os.getenv("SMARTFUEL_EMAIL_FROM", "no-reply@smartfuel.local")
+
     # CORS origins for React frontend
     CORS_ORIGINS: list[str] = [
         origin.strip()

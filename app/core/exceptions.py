@@ -57,3 +57,12 @@ class AccountLockedError(SmartFuelError):
             status_code=423,
             error_code="ACCOUNT_LOCKED",
         )
+
+
+class TooManyRequestsError(SmartFuelError):
+    def __init__(self, detail: str = "Too many requests. Please try again later.") -> None:
+        super().__init__(
+            detail=detail,
+            status_code=429,
+            error_code="RATE_LIMIT_EXCEEDED",
+        )

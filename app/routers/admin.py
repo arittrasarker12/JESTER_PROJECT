@@ -15,9 +15,9 @@ from app.schemas.admin import (
     FuelPriceUpdateRequest,
     VerificationDecisionRequest,
 )
-from app.schemas.auth import UserOut
+from app.schemas.auth import LoginHistoryPageOut, UserOut
 from app.schemas.station import StationOut
-from app.services import admin_service
+from app.services import admin_service, auth_service
 
 router = APIRouter(prefix="/api/admin", tags=["Admin"])
 
@@ -158,3 +158,22 @@ def monitor_orders(
 ):
     """Monitor all orders and deliveries across the platform (FR-D3)."""
     return admin_service.list_all_orders_admin(db, status_filter=status_filter)
+
+
+@router.get("/login-history", response_model=LoginHistoryPageOut)
+def monitor_login_history(
+    user_id: Optional[int] = Query(None, ge=1),
+    status_filter: Optional[Literal["success", "failed"]] = Query(None, alias="status"),
+    page: int = Query(1, ge=1),
+    page_size: int = Query(20, ge=1, le=100),
+    _current_user: User = Depends(require_roles("admin")),
+    db: Session = Depends(get_db),
+):
+    """Admin-only paginated view of login activity logs across users."""
+    return auth_service.get_admin_login_history(
+        db,
+        user_id=user_id,
+        status_filter=status_filter,
+        page=page,
+        page_size=page_size,
+    )

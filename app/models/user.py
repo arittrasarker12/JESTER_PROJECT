@@ -1,7 +1,7 @@
 from datetime import datetime
 from typing import Optional
 
-from sqlalchemy import Boolean, CheckConstraint, DateTime, Float, ForeignKey, Integer, String
+from sqlalchemy import Boolean, CheckConstraint, DateTime, Float, ForeignKey, Index, Integer, String
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db.session import Base, utc_now
@@ -24,6 +24,10 @@ class User(Base):
             "failed_login_attempts >= 0",
             name="ck_user_failed_attempts_nonneg",
         ),
+        CheckConstraint(
+            "token_version >= 1",
+            name="ck_user_token_version_pos",
+        ),
     )
 
     user_id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
@@ -35,6 +39,7 @@ class User(Base):
     status: Mapped[str] = mapped_column(String(20), nullable=False, default="active")
     failed_login_attempts: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     locked_until: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
+    token_version: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
     created_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, default=utc_now)
 
     # Relationships
@@ -139,3 +144,63 @@ class FillupLog(Base):
     vehicle = relationship("Vehicle", back_populates="fillup_logs")
     station = relationship("Station")
     fuel_grade = relationship("FuelGrade")
+
+
+class PasswordResetToken(Base):
+    """Single-use hashed password reset tokens with expiration."""
+
+    __tablename__ = "password_reset_tokens"
+    __table_args__ = (
+        Index("ix_reset_user_created", "user_id", "created_at"),
+    )
+
+    token_id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    user_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("users.user_id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    token_hash: Mapped[str] = mapped_column(String(128), unique=True, nullable=False, index=True)
+    expires_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, index=True)
+    used_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
+    requested_ip: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, default=utc_now)
+
+    user = relationship("User")
+
+
+class RevokedToken(Base):
+    """Revoked JWT token JTIs tracked until their natural expiration."""
+
+    __tablename__ = "revoked_tokens"
+
+    revoked_id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    jti: Mapped[str] = mapped_column(String(64), unique=True, nullable=False, index=True)
+    user_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("users.user_id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    expires_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, index=True)
+    revoked_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, default=utc_now)
+
+    user = relationship("User")
+
+
+class LoginActivity(Base):
+    """Audit log of login attempts (without passwords, hashes, or tokens)."""
+
+    __tablename__ = "login_activities"
+    __table_args__ = (
+        CheckConstraint("status IN ('success', 'failed')", name="ck_login_activity_status"),
+        Index("ix_login_activity_user_created", "user_id", "created_at"),
+    )
+
+    activity_id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    user_id: Mapped[Optional[int]] = mapped_column(
+        Integer, ForeignKey("users.user_id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    email_identifier: Mapped[str] = mapped_column(String(255), nullable=False, index=True)
+    status: Mapped[str] = mapped_column(String(20), nullable=False)
+    failure_reason: Mapped[Optional[str]] = mapped_column(String(100), nullable=True)
+    ip_address: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
+    user_agent: Mapped[Optional[str]] = mapped_column(String(512), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, default=utc_now, index=True)
+
+    user = relationship("User")

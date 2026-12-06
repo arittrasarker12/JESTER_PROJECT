@@ -50,6 +50,29 @@ Whenever no trained model is available or a station has fewer than 14 days of `S
 - **Password Hashing (`NFR-S1`):** Salted PBKDF2-HMAC-SHA256 (`200,000` iterations).
 - **JWT Sessions (`NFR-S5`):** HS256 tokens with a 30-minute expiry (`SMARTFUEL_TOKEN_EXPIRE_MINUTES`).
 - **Account Lockout Protection:** After `5` consecutive incorrect password attempts (`SMARTFUEL_MAX_LOGIN_ATTEMPTS`), the account is locked for `15` minutes (`SMARTFUEL_LOCKOUT_MINUTES`, stored in `users.failed_login_attempts` and `users.locked_until`) across all 4 roles (`admin`, `customer`, `manager`, `delivery_partner`). Even a correct password is rejected during the lockout window (HTTP `423 ACCOUNT_LOCKED` with remaining time). After 15 minutes, the account automatically unlocks, and successful login resets the counter to `0`. Atomic SQL updates prevent race conditions and failed responses do not reveal whether an email exists.
+- **Password Reset System (`POST /api/auth/forgot-password`, `POST /api/auth/reset-password`):** Generates a cryptographically secure random single-use token (`20`-minute expiry via `SMARTFUEL_RESET_EXPIRE_MINUTES`), stores only its SHA-256 hash in `password_reset_tokens`, applies sliding-window rate limiting (`SMARTFUEL_RESET_RATE_LIMIT_MAX` / `SMARTFUEL_RESET_RATE_LIMIT_WINDOW_MINUTES`) without revealing email existence, hashes the new password with PBKDF2-HMAC-SHA256, marks the token used immediately, and increments `users.token_version` to invalidate existing JWT sessions.
+- **JWT Revocation & Logout (`POST /api/auth/logout`):** Every JWT carries a unique `jti` and `tv` (`token_version`). Logging out stores the `jti` in `revoked_tokens` (automatically cleaning expired rows); all protected endpoints reject revoked tokens across all 4 roles.
+- **Login Activity History (`GET /api/auth/login-history`, `GET /api/admin/login-history`):** Records successful and failed login attempts in `login_activities` (masked `email_identifier`, `status`, `failure_reason`, `ip_address`, `user_agent`, `created_at` — never passwords, hashes, or tokens). Users see only their own paginated history sorted newest-first; Admin can filter platform-wide logs.
+
+### Email Configuration for Password Reset (Environment Variables)
+
+```powershell
+$env:SMARTFUEL_EMAIL_ENABLED="true"
+$env:SMARTFUEL_SMTP_HOST="smtp.example.com"
+$env:SMARTFUEL_SMTP_PORT="587"
+$env:SMARTFUEL_SMTP_USERNAME="your-smtp-user"
+$env:SMARTFUEL_SMTP_PASSWORD="your-smtp-password"
+$env:SMARTFUEL_SMTP_USE_TLS="true"
+$env:SMARTFUEL_EMAIL_FROM="no-reply@smartfuel.com"
+$env:SMARTFUEL_FRONTEND_RESET_URL="http://localhost:3000/reset-password"
+```
+
+### Security API Request / Response Examples
+
+- `POST /api/auth/forgot-password` -> `{"email": "user@example.com"}` → `200 OK`: `{"message": "If an account with that email exists, password reset instructions have been sent."}`
+- `POST /api/auth/reset-password` -> `{"token": "<raw-reset-token>", "new_password": "NewStrongPassword!1"}` → `200 OK`: `{"message": "Password has been reset successfully. Please log in with your new password."}`
+- `POST /api/auth/logout` (with `Authorization: Bearer <token>`) → `200 OK`: `{"message": "Successfully logged out."}`
+- `GET /api/auth/login-history?page=1&page_size=20` → `200 OK`: `{"items": [{"activity_id": 1, "user_id": 2, "email_identifier": "us***@example.com", "status": "success", "failure_reason": null, "ip_address": "127.0.0.1", "user_agent": "...", "created_at": "..."}], "total": 1, "page": 1, "page_size": 20, "total_pages": 1}`
 
 ## Delivery Partner Rating System
 

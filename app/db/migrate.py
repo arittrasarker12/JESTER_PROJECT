@@ -16,6 +16,10 @@ def _migrate_users_table(target_engine: Engine, inspector) -> None:
         statements.append(
             "ALTER TABLE users ADD COLUMN locked_until DATETIME NULL"
         )
+    if "token_version" not in existing_columns:
+        statements.append(
+            "ALTER TABLE users ADD COLUMN token_version INTEGER NOT NULL DEFAULT 1"
+        )
 
     if not statements:
         return
@@ -109,6 +113,10 @@ def _migrate_ratings_table(target_engine: Engine, inspector) -> None:
 
 def run_migrations(target_engine: Engine) -> None:
     """Safely migrate existing database schemas without losing any records."""
+    from app.db.session import Base
+    import app.models  # noqa: F401 - register all ORM tables before create_all
+
+    Base.metadata.create_all(bind=target_engine)
     inspector = inspect(target_engine)
     _migrate_users_table(target_engine, inspector)
     _migrate_ratings_table(target_engine, inspector)

@@ -10,8 +10,8 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
-from app.db.session import get_db
-from app.models.user import User
+from app.db.session import get_db, utc_now
+from app.models.user import RevokedToken, User
 
 PBKDF2_ITERATIONS = 200_000
 bearer_scheme = HTTPBearer(auto_error=False)
@@ -48,14 +48,21 @@ def verify_password(plain_password: str, stored_hash: str) -> bool:
     return hmac.compare_digest(computed, expected_digest)
 
 
-def create_access_token(user_id: int, role: str, expires_delta: timedelta | None = None) -> str:
-    """Create a signed JWT token with 30-minute default expiry (NFR-S5)."""
+def create_access_token(
+    user_id: int,
+    role: str,
+    expires_delta: timedelta | None = None,
+    token_version: int = 1,
+) -> str:
+    """Create a signed JWT token with unique jti, token_version, and 30-min default expiry (NFR-S5)."""
     settings = get_settings()
     now = datetime.now(timezone.utc)
     expire = now + (expires_delta or timedelta(minutes=settings.ACCESS_TOKEN_EXPIRE_MINUTES))
     payload = {
         "sub": str(user_id),
         "role": role,
+        "jti": secrets.token_hex(16),
+        "tv": token_version,
         "iat": int(now.timestamp()),
         "exp": int(expire.timestamp()),
     }
@@ -85,11 +92,56 @@ def decode_access_token(token: str) -> dict:
         ) from exc
 
 
+def cleanup_expired_revoked_tokens(db: Session) -> int:
+    """Safely remove expired records from revoked_tokens."""
+    now = utc_now()
+    deleted = (
+        db.query(RevokedToken)
+        .filter(RevokedToken.expires_at <= now)
+        .delete(synchronize_session=False)
+    )
+    return int(deleted or 0)
+
+
+def revoke_token_payload(db: Session, payload: dict, user_id: int) -> None:
+    """Persist a JWT's jti into revoked_tokens and prune expired entries."""
+    jti = payload.get("jti")
+    exp_ts = payload.get("exp")
+    if not jti or not exp_ts:
+        return
+
+    expires_at = datetime.fromtimestamp(int(exp_ts), tz=timezone.utc).replace(tzinfo=None)
+    existing = db.query(RevokedToken).filter(RevokedToken.jti == jti).first()
+    if not existing:
+        db.add(
+            RevokedToken(
+                jti=str(jti),
+                user_id=user_id,
+                expires_at=expires_at,
+                revoked_at=utc_now(),
+            )
+        )
+    cleanup_expired_revoked_tokens(db)
+    db.commit()
+
+
+def get_current_token_payload(
+    credentials: HTTPAuthorizationCredentials | None = Depends(bearer_scheme),
+) -> dict:
+    if credentials is None or not credentials.credentials:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Authentication credentials were not provided.",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+    return decode_access_token(credentials.credentials)
+
+
 def get_current_user(
     credentials: HTTPAuthorizationCredentials | None = Depends(bearer_scheme),
     db: Session = Depends(get_db),
 ) -> User:
-    """Authenticate the current user from Bearer JWT token."""
+    """Authenticate the current user from Bearer JWT token, enforcing revocation & session version."""
     if credentials is None or not credentials.credentials:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
@@ -99,10 +151,24 @@ def get_current_user(
 
     payload = decode_access_token(credentials.credentials)
     sub = payload.get("sub")
-    if not sub:
+    jti = payload.get("jti")
+    if not sub or not jti:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid token payload.",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+
+    is_revoked = (
+        db.query(RevokedToken.revoked_id)
+        .filter(RevokedToken.jti == str(jti))
+        .first()
+        is not None
+    )
+    if is_revoked:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Token has been revoked. Please log in again.",
             headers={"WWW-Authenticate": "Bearer"},
         )
 
@@ -126,6 +192,15 @@ def get_current_user(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="User account is inactive.",
         )
+
+    token_version = payload.get("tv", 1)
+    if token_version != user.token_version:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Session invalidated. Please log in again.",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+
     return user
 
 

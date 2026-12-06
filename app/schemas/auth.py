@@ -77,3 +77,37 @@ class TokenResponse(BaseModel):
     expires_in_minutes: int
     user: UserOut
     delivery_partner: Optional[DeliveryPartnerSummary] = None
+
+
+class MessageResponse(BaseModel):
+    message: str
+
+
+class ForgotPasswordRequest(BaseModel):
+    email: EmailStr
+
+
+class ResetPasswordRequest(BaseModel):
+    token: str = Field(..., min_length=16, max_length=256)
+    new_password: str = Field(..., min_length=6, max_length=128)
+
+
+class LoginActivityOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    activity_id: int
+    user_id: Optional[int] = None
+    email_identifier: str
+    status: str
+    failure_reason: Optional[str] = None
+    ip_address: Optional[str] = None
+    user_agent: Optional[str] = None
+    created_at: datetime
+
+
+class LoginHistoryPageOut(BaseModel):
+    items: list[LoginActivityOut]
+    total: int
+    page: int
+    page_size: int
+    total_pages: int

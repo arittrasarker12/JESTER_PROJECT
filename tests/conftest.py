@@ -12,9 +12,11 @@ from sqlalchemy.orm import sessionmaker
 
 from app.ai.interface import register_ai_provider
 from app.core.config import get_settings
+from app.core.rate_limit import password_reset_rate_limiter
 from app.db.seed import seed_database
 from app.db.session import Base, get_db
 from app.main import create_app
+from app.services.email_service import register_email_sender
 
 
 async def _inline_run_sync(func, *args, **kwargs):
@@ -122,6 +124,8 @@ def client(test_db_path, monkeypatch):
     monkeypatch.setattr(anyio.to_thread, "run_sync", _inline_run_sync)
     monkeypatch.setattr(starlette.concurrency, "run_in_threadpool", _inline_run_sync)
     register_ai_provider(None)
+    register_email_sender(None)
+    password_reset_rate_limiter.reset()
 
     db_url = f"sqlite:///{test_db_path}"
     engine = create_engine(
@@ -159,6 +163,8 @@ def client(test_db_path, monkeypatch):
     yield SyncASGIClient(app)
 
     register_ai_provider(None)
+    register_email_sender(None)
+    password_reset_rate_limiter.reset()
     engine.dispose()
 
 
