@@ -9,7 +9,7 @@ smartfuel-backend/
 ├── app/
 │   ├── ai/                  # Pluggable AI provider interface & rule-based fallback ("Basic estimate")
 │   ├── core/                # Config, salted PBKDF2 hashing, PyJWT auth (30-min expiry), RBAC, exceptions
-│   ├── db/                  # SQLAlchemy engine/session (SQLite + PostgreSQL-compatible) & seed script
+│   ├── db/                  # SQLAlchemy engine/session (SQLite + PostgreSQL-compatible), safe migrations & seed script
 │   ├── models/              # All 16 SRS Section 7.4 ERD entities & integrity constraints
 │   ├── routers/             # Modular FastAPI routers (auth, stations, manager, customer, orders, delivery, admin, notifications, ai)
 │   ├── schemas/             # Pydantic v2 request/response models
@@ -44,6 +44,12 @@ The backend does **not** duplicate the AI team member's ML model. Instead, `app/
 - `refuel(vehicle_id, tank_capacity_l, fillups, now)`
 
 Whenever no trained model is available or a station has fewer than 14 days of `SALES_RECORD` history (`AIR7`, `NFR-AI3`), `app/ai/fallback.py` automatically supplies rule-based estimates labelled `"Basic estimate"`.
+
+## Security & Account Lockout
+
+- **Password Hashing (`NFR-S1`):** Salted PBKDF2-HMAC-SHA256 (`200,000` iterations).
+- **JWT Sessions (`NFR-S5`):** HS256 tokens with a 30-minute expiry (`SMARTFUEL_TOKEN_EXPIRE_MINUTES`).
+- **Account Lockout Protection:** After `5` consecutive incorrect password attempts (`SMARTFUEL_MAX_LOGIN_ATTEMPTS`), the account is locked for `15` minutes (`SMARTFUEL_LOCKOUT_MINUTES`, stored in `users.failed_login_attempts` and `users.locked_until`) across all 4 roles (`admin`, `customer`, `manager`, `delivery_partner`). Even a correct password is rejected during the lockout window (HTTP `423 ACCOUNT_LOCKED` with remaining time). After 15 minutes, the account automatically unlocks, and successful login resets the counter to `0`. Atomic SQL updates prevent race conditions and failed responses do not reveal whether an email exists.
 
 ## Running Tests
 

@@ -1,7 +1,16 @@
+import math
+from datetime import datetime, timedelta
+
+from sqlalchemy import case, or_, update
 from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
-from app.core.exceptions import ConflictError, ForbiddenError, ValidationError
+from app.core.exceptions import (
+    AccountLockedError,
+    ConflictError,
+    ForbiddenError,
+    ValidationError,
+)
 from app.core.security import create_access_token, hash_password, verify_password
 from app.db.session import utc_now
 from app.models.ai_system import Notification, Rating
@@ -16,6 +25,25 @@ from app.schemas.auth import (
     UserOut,
     UserRegisterRequest,
 )
+
+
+# Precomputed throwaway hash used to keep non-existent email login timing uniform
+_DUMMY_PASSWORD_HASH = hash_password("smartfuel-nonexistent-timing-guard")
+
+
+def _format_lockout_message(locked_until: datetime, now: datetime) -> str:
+    remaining_seconds = max(1, int(math.ceil((locked_until - now).total_seconds())))
+    minutes, seconds = divmod(remaining_seconds, 60)
+    if minutes > 0 and seconds > 0:
+        time_str = f"{minutes} minute(s) {seconds} second(s)"
+    elif minutes > 0:
+        time_str = f"{minutes} minute(s)"
+    else:
+        time_str = f"{seconds} second(s)"
+    return (
+        "Account is temporarily locked due to multiple failed login attempts. "
+        f"Please try again in {time_str}."
+    )
 
 
 def _build_partner_summary(partner: DeliveryPartner | None) -> DeliveryPartnerSummary | None:
@@ -99,14 +127,95 @@ def register_user(db: Session, payload: UserRegisterRequest) -> TokenResponse:
 
 
 def login_user(db: Session, payload: UserLoginRequest) -> TokenResponse:
-    """Authenticate any user role (including seeded Admin) and issue a 30-min JWT."""
+    """Authenticate any user role with atomic account lockout protection (5 failures -> 15 min)."""
+    settings = get_settings()
     normalized_email = payload.email.strip().lower()
     user = db.query(User).filter(User.email == normalized_email).first()
 
-    if not user or user.status == "deleted" or not verify_password(payload.password, user.password_hash):
+    # Do not reveal whether the email exists; keep timing uniform
+    if not user or user.status == "deleted":
+        verify_password(payload.password, _DUMMY_PASSWORD_HASH)
         raise ForbiddenError("Invalid email or password.")
 
     if user.status != "active":
+        raise ForbiddenError("Account is deactivated. Contact Admin.")
+
+    now = utc_now()
+
+    # Check active lockout before checking password (blocks even correct password while locked)
+    if user.locked_until is not None:
+        if user.locked_until > now:
+            raise AccountLockedError(_format_lockout_message(user.locked_until, now))
+
+        # Lockout expired (>= 15 min): atomically unlock without clobbering any newer concurrent lock
+        db.execute(
+            update(User)
+            .where(
+                User.user_id == user.user_id,
+                User.locked_until.is_not(None),
+                User.locked_until <= now,
+            )
+            .values(failed_login_attempts=0, locked_until=None)
+        )
+        db.commit()
+        db.refresh(user)
+
+    if not verify_password(payload.password, user.password_hash):
+        max_attempts = settings.MAX_FAILED_LOGIN_ATTEMPTS
+        lock_expiry = now + timedelta(minutes=settings.ACCOUNT_LOCKOUT_MINUTES)
+
+        # Atomic conditional update prevents race conditions during simultaneous failed logins
+        new_attempts_expr = case(
+            (
+                (User.locked_until.is_not(None)) & (User.locked_until > now),
+                User.failed_login_attempts,
+            ),
+            else_=User.failed_login_attempts + 1,
+        )
+        new_locked_expr = case(
+            (
+                (User.locked_until.is_not(None)) & (User.locked_until > now),
+                User.locked_until,
+            ),
+            (
+                (User.failed_login_attempts + 1) >= max_attempts,
+                lock_expiry,
+            ),
+            else_=None,
+        )
+
+        db.execute(
+            update(User)
+            .where(User.user_id == user.user_id)
+            .values(
+                failed_login_attempts=new_attempts_expr,
+                locked_until=new_locked_expr,
+            )
+        )
+        db.commit()
+        db.refresh(user)
+
+        if user.locked_until is not None and user.locked_until > now:
+            raise AccountLockedError(_format_lockout_message(user.locked_until, now))
+
+        raise ForbiddenError("Invalid email or password.")
+
+    # Atomic reset on successful login; fails closed if a concurrent request locked/deactivated the user
+    reset_res = db.execute(
+        update(User)
+        .where(
+            User.user_id == user.user_id,
+            User.status == "active",
+            or_(User.locked_until.is_(None), User.locked_until <= now),
+        )
+        .values(failed_login_attempts=0, locked_until=None)
+    )
+    db.commit()
+
+    if reset_res.rowcount == 0:
+        db.refresh(user)
+        if user.locked_until is not None and user.locked_until > now:
+            raise AccountLockedError(_format_lockout_message(user.locked_until, now))
         raise ForbiddenError("Account is deactivated. Contact Admin.")
 
     partner = None
@@ -117,7 +226,6 @@ def login_user(db: Session, payload: UserLoginRequest) -> TokenResponse:
             .first()
         )
 
-    settings = get_settings()
     token = create_access_token(user_id=user.user_id, role=user.role)
     return TokenResponse(
         access_token=token,
@@ -215,6 +323,8 @@ def delete_own_account(db: Session, user: User) -> dict[str, str]:
         user.phone = "0000000000"
         user.password_hash = "DELETED"
         user.status = "deleted"
+        user.failed_login_attempts = 0
+        user.locked_until = None
         if user.delivery_partner_profile:
             user.delivery_partner_profile.is_available = False
     else:

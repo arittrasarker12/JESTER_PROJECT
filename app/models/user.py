@@ -20,6 +20,10 @@ class User(Base):
             "status IN ('active', 'inactive', 'pending', 'rejected', 'deleted')",
             name="ck_user_status",
         ),
+        CheckConstraint(
+            "failed_login_attempts >= 0",
+            name="ck_user_failed_attempts_nonneg",
+        ),
     )
 
     user_id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
@@ -29,6 +33,8 @@ class User(Base):
     password_hash: Mapped[str] = mapped_column(String(255), nullable=False)
     role: Mapped[str] = mapped_column(String(30), nullable=False)
     status: Mapped[str] = mapped_column(String(20), nullable=False, default="active")
+    failed_login_attempts: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    locked_until: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, default=utc_now)
 
     # Relationships

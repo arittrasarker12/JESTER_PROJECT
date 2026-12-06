@@ -25,6 +25,14 @@ class Settings:
         os.getenv("SMARTFUEL_TOKEN_EXPIRE_MINUTES", "30")
     )
 
+    # Account Lockout Security settings
+    MAX_FAILED_LOGIN_ATTEMPTS: int = int(
+        os.getenv("SMARTFUEL_MAX_LOGIN_ATTEMPTS", "5")
+    )
+    ACCOUNT_LOCKOUT_MINUTES: int = int(
+        os.getenv("SMARTFUEL_LOCKOUT_MINUTES", "15")
+    )
+
     # CORS origins for React frontend
     CORS_ORIGINS: list[str] = [
         origin.strip()

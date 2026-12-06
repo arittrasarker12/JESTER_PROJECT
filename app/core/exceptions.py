@@ -48,3 +48,12 @@ class ValidationError(SmartFuelError):
             status_code=422,
             error_code="VALIDATION_ERROR",
         )
+
+
+class AccountLockedError(SmartFuelError):
+    def __init__(self, detail: str = "Account is temporarily locked.") -> None:
+        super().__init__(
+            detail=detail,
+            status_code=423,
+            error_code="ACCOUNT_LOCKED",
+        )

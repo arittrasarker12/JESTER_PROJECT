@@ -8,6 +8,7 @@ from sqlalchemy.exc import IntegrityError
 
 from app.core.config import get_settings
 from app.core.exceptions import SmartFuelError
+from app.db.migrate import run_migrations
 from app.db.seed import seed_database
 from app.db.session import Base, SessionLocal, engine
 from app.models import *  # noqa: F401, F403 - ensure all 16 tables are registered with Base
@@ -17,6 +18,7 @@ from app.routers import admin, ai, auth, customer, delivery, manager, notificati
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     Base.metadata.create_all(bind=engine)
+    run_migrations(engine)
     db = SessionLocal()
     try:
         seed_database(db)
