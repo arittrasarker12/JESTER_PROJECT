@@ -10,6 +10,7 @@ const REGISTRATION_ROLES = [
   { value: USER_ROLES.CUSTOMER, label: 'Customer' },
   { value: USER_ROLES.STATION_MANAGER, label: 'Station Manager' },
   { value: USER_ROLES.DELIVERY_PARTNER, label: 'Delivery Partner' },
+  { value: USER_ROLES.ADMIN, label: 'Admin' },
 ];
 
 export default function RegisterPage() {
@@ -31,6 +32,7 @@ export default function RegisterPage() {
     vehicle_type: 'Motorcycle',
     vehicle_number: '',
     driving_license: '',
+    admin_invite_code: '',
   });
 
   const [loading, setLoading] = useState(false);
@@ -83,6 +85,10 @@ export default function RegisterPage() {
         vehicle_number: form.vehicle_number.trim(),
         driving_license: form.driving_license.trim(),
       };
+    }
+
+    if (form.role === USER_ROLES.ADMIN && form.admin_invite_code.trim()) {
+      payload.admin_invite_code = form.admin_invite_code.trim();
     }
 
     setLoading(true);
@@ -343,6 +349,27 @@ export default function RegisterPage() {
                       className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
                     />
                   </div>
+                </div>
+              </div>
+            )}
+
+            {form.role === USER_ROLES.ADMIN && (
+              <div className="space-y-2 rounded-xl border border-slate-200 bg-slate-50 p-4">
+                <p className="text-xs font-semibold uppercase tracking-wider text-slate-600">
+                  Admin Registration
+                </p>
+                <div>
+                  <label htmlFor="admin-invite-code" className="block text-xs font-medium text-slate-700">
+                    Admin Invite Code (if required)
+                  </label>
+                  <input
+                    id="admin-invite-code"
+                    type="text"
+                    value={form.admin_invite_code}
+                    onChange={(e) => updateField('admin_invite_code', e.target.value)}
+                    placeholder="Optional authorization code"
+                    className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
+                  />
                 </div>
               </div>
             )}

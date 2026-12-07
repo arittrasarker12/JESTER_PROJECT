@@ -14,6 +14,8 @@ vi.mock('../services/authService', () => ({
     login: vi.fn(),
     register: vi.fn(),
     getCurrentUser: vi.fn(),
+    forgotPassword: vi.fn(),
+    resetPassword: vi.fn(),
   },
 }));
 
@@ -161,5 +163,86 @@ describe('Authentication & Role-Based Routing', () => {
     });
     expect(adminService.getDashboard).not.toHaveBeenCalled();
     expect(customerService.getDashboardSummary).toHaveBeenCalled();
+  });
+
+  it('supports admin registration with optional invite code', async () => {
+    const user = userEvent.setup();
+    authService.register.mockResolvedValueOnce({
+      access_token: 'jwt-admin-new',
+      user: { id: 9, full_name: 'Admin User', email: 'newadmin@smartfuel.com', role: 'admin' },
+    });
+
+    render(
+      <MemoryRouter initialEntries={['/register']}>
+        <AuthProvider>
+          <AppRoutes />
+        </AuthProvider>
+      </MemoryRouter>
+    );
+
+    await user.selectOptions(screen.getByLabelText(/account role/i), 'admin');
+    expect(screen.getByLabelText(/admin invite code/i)).toBeInTheDocument();
+
+    await user.type(screen.getByLabelText(/full name/i), 'Admin User');
+    await user.type(screen.getByLabelText(/phone number/i), '01722223333');
+    await user.type(screen.getByLabelText(/email address/i), 'newadmin@smartfuel.com');
+    await user.type(screen.getByLabelText(/^password$/i), 'adminpass123');
+    await user.type(screen.getByLabelText(/confirm password/i), 'adminpass123');
+    await user.type(screen.getByLabelText(/admin invite code/i), 'SF-ADMIN-2026');
+
+    await user.click(screen.getByRole('button', { name: /register/i }));
+
+    await waitFor(() => {
+      expect(authService.register).toHaveBeenCalledWith(
+        expect.objectContaining({
+          role: 'admin',
+          admin_invite_code: 'SF-ADMIN-2026',
+        })
+      );
+    });
+  });
+
+  it('navigates from login to forgot password, requests token, and resets password', async () => {
+    const user = userEvent.setup();
+    authService.forgotPassword.mockResolvedValueOnce({
+      message: 'Reset token generated.',
+      reset_token: 'reset-tok-777',
+    });
+    authService.resetPassword.mockResolvedValueOnce({
+      message: 'Password updated successfully.',
+    });
+
+    render(
+      <MemoryRouter initialEntries={['/login']}>
+        <AuthProvider>
+          <AppRoutes />
+        </AuthProvider>
+      </MemoryRouter>
+    );
+
+    await user.click(screen.getByRole('link', { name: /forgot password\?/i }));
+    await waitFor(() => {
+      expect(screen.getByText(/forgot your password\?/i)).toBeInTheDocument();
+    });
+
+    await user.type(screen.getByLabelText(/email address/i), 'rafi@example.com');
+    await user.click(screen.getByRole('button', { name: /send reset token/i }));
+
+    await waitFor(() => {
+      expect(authService.forgotPassword).toHaveBeenCalledWith({ email: 'rafi@example.com' });
+    });
+
+    expect(screen.getByLabelText(/reset token/i)).toHaveValue('reset-tok-777');
+    await user.type(screen.getByLabelText(/^new password$/i), 'newpass123');
+    await user.type(screen.getByLabelText(/confirm new password/i), 'newpass123');
+    await user.click(screen.getByRole('button', { name: /reset password/i }));
+
+    await waitFor(() => {
+      expect(authService.resetPassword).toHaveBeenCalledWith({
+        token: 'reset-tok-777',
+        new_password: 'newpass123',
+      });
+    });
+    expect(screen.getByText(/Password updated successfully/i)).toBeInTheDocument();
   });
 });

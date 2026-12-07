@@ -5,8 +5,10 @@ Authenticated requests include header: `Authorization: Bearer <access_token>`.
 
 ## Authentication
 - `POST /auth/login` -> `{ email, password }` -> `{ access_token, user: { id, full_name, email, role } }`
-- `POST /auth/register` -> `{ full_name, email, phone, password, role, station?, delivery_partner? }` -> `{ access_token?, user?, message? }`
+- `POST /auth/register` -> `{ full_name, email, phone, password, role, station?, delivery_partner?, admin_invite_code? }` -> `{ access_token?, user?, message? }`
 - `GET /auth/me` -> `{ id, full_name, email, role }`
+- `POST /auth/forgot-password` -> `{ email }` -> `{ message, reset_token? }`
+- `POST /auth/reset-password` -> `{ token, new_password }` -> `{ message }`
 
 Roles: `customer`, `station_manager`, `delivery_partner`, `admin`.
 

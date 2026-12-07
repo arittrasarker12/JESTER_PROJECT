@@ -5,6 +5,7 @@ import { USER_ROLES } from './utils/constants';
 
 import LoginPage from './pages/auth/LoginPage';
 import RegisterPage from './pages/auth/RegisterPage';
+import ForgotPasswordPage from './pages/auth/ForgotPasswordPage';
 
 import CustomerDashboard from './pages/customer/CustomerDashboard';
 import StationExplorerPage from './pages/customer/StationExplorerPage';
@@ -39,6 +40,8 @@ export function AppRoutes() {
       <Route path="/" element={<RootRedirect />} />
       <Route path="/login" element={<LoginPage />} />
       <Route path="/register" element={<RegisterPage />} />
+      <Route path="/forgot-password" element={<ForgotPasswordPage />} />
+      <Route path="/reset-password" element={<ForgotPasswordPage initialStep="reset" />} />
 
       {/* Customer Routes */}
       <Route
