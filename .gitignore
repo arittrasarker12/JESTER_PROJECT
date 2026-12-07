@@ -15,3 +15,8 @@ env/
 *.db-shm
 *.db-wal
 .env
+
+# Node / React frontend
+node_modules/
+dist/
+.vite/

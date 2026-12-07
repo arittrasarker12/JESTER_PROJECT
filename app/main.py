@@ -12,7 +12,7 @@ from app.db.migrate import run_migrations
 from app.db.seed import seed_database
 from app.db.session import Base, SessionLocal, engine
 from app.models import *  # noqa: F401, F403 - ensure all 16 tables are registered with Base
-from app.routers import admin, ai, auth, customer, delivery, manager, notifications, orders, stations
+from app.routers import admin, ai, auth, customer, delivery, manager, notifications, orders, stations, v1_compat
 
 
 @asynccontextmanager
@@ -85,6 +85,7 @@ def create_app() -> FastAPI:
     app.include_router(admin.router)
     app.include_router(notifications.router)
     app.include_router(ai.router)
+    app.include_router(v1_compat.router)
 
     return app
 
