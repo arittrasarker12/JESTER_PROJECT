@@ -57,6 +57,12 @@ class Station(Base):
     alerts = relationship("Alert", back_populates="station", cascade="all, delete-orphan")
     ratings = relationship("Rating", back_populates="station", cascade="all, delete-orphan")
     orders = relationship("FuelOrder", back_populates="station")
+    fuel_grades = relationship(
+        "FuelGrade",
+        secondary="inventories",
+        back_populates="stations",
+        viewonly=True,
+    )
 
 
 class FuelGrade(Base):
@@ -72,6 +78,12 @@ class FuelGrade(Base):
 
     prices = relationship("FuelPrice", back_populates="fuel_grade", cascade="all, delete-orphan")
     inventories = relationship("Inventory", back_populates="fuel_grade")
+    stations = relationship(
+        "Station",
+        secondary="inventories",
+        back_populates="fuel_grades",
+        viewonly=True,
+    )
 
 
 class FuelPrice(Base):
@@ -159,6 +171,7 @@ class SalesRecord(Base):
     __tablename__ = "sales_records"
     __table_args__ = (
         CheckConstraint("litres_sold >= 0", name="ck_sales_litres_nonneg"),
+        CheckConstraint("period_end >= period_start", name="ck_sales_period_valid"),
         Index("ix_sales_station_period", "station_id", "period_start"),
     )
 
