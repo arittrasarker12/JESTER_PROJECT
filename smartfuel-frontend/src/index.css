@@ -1,0 +1,9 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* Leaflet map container sizing & crisp z-index layering inside Tailwind modals/drawers */
+.leaflet-container {
+  font-family: inherit;
+  z-index: 1;
+}
