@@ -44,5 +44,9 @@ describe('formatters & SRS rules', () => {
         response: { data: { detail: [{ msg: 'Field required' }] } },
       })
     ).toBe('Field required');
+
+    expect(
+      extractErrorMessage({ code: 'ERR_NETWORK', message: 'Network Error' })
+    ).toContain('Cannot reach the SmartFuel backend API');
   });
 });

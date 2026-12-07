@@ -10,11 +10,17 @@ React.js + Tailwind CSS + React Router + Leaflet/OpenStreetMap frontend for the 
    ```
    Default: `VITE_API_BASE_URL=http://localhost:8000/api/v1`
 
-2. Install dependencies and start the development server:
-   ```bash
-   npm install
-   npm run dev
-   ```
+2. Install dependencies and start:
+   - **With FastAPI backend running on port `8000`:**
+     ```bash
+     npm install
+     npm run dev
+     ```
+   - **Frontend-only mode (no Python required — uses Node local dev API on port `8000`):**
+     ```bash
+     npm install
+     npm run dev:solo
+     ```
 
 3. Run automated tests:
    ```bash

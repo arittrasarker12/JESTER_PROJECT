@@ -3,6 +3,7 @@ import { NavLink, useNavigate } from 'react-router-dom';
 import { Fuel, LogOut, Menu, X } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { ROLE_LABELS } from '../../utils/constants';
+import ThemeToggle from '../common/ThemeToggle';
 
 export default function DashboardLayout({ title, subtitle, navItems = [], children }) {
   const { user, logout } = useAuth();
@@ -136,7 +137,8 @@ export default function DashboardLayout({ title, subtitle, navItems = [], childr
             </div>
           </div>
           <div className="flex items-center gap-2">
-            <span className="inline-flex items-center rounded-full bg-emerald-50 px-3 py-1 text-xs font-semibold text-emerald-700 ring-1 ring-inset ring-emerald-600/20">
+            <ThemeToggle />
+            <span className="inline-flex items-center rounded-full bg-emerald-50 px-3 py-1 text-xs font-semibold text-emerald-700 ring-1 ring-inset ring-emerald-600/20 dark:bg-emerald-950/60 dark:text-emerald-300 dark:ring-emerald-500/30">
               {ROLE_LABELS[user?.role] || user?.role}
             </span>
           </div>

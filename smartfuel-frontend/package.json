@@ -6,6 +6,8 @@
   "description": "AI-Based SmartFuel Frontend (React + Tailwind CSS + React Router + Leaflet)",
   "scripts": {
     "dev": "vite",
+    "dev:api": "node dev-api/server.mjs",
+    "dev:solo": "node dev-api/start-local.mjs",
     "build": "vite build",
     "preview": "vite preview",
     "test": "vitest run",

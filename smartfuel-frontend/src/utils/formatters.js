@@ -95,6 +95,9 @@ export function extractErrorMessage(err, fallback = 'An unexpected error occurre
     return detail.map((d) => d.msg || JSON.stringify(d)).join(', ');
   }
   if (err?.response?.data?.message) return err.response.data.message;
+  if (err?.code === 'ERR_NETWORK' || (!err?.response && err?.message === 'Network Error')) {
+    return 'Cannot reach the SmartFuel backend API (http://localhost:8000). Start the FastAPI server and try again.';
+  }
   if (err?.message) return err.message;
   return fallback;
 }

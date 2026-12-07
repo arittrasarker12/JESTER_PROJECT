@@ -4,6 +4,7 @@ import { Fuel, KeyRound, Mail } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { authService } from '../../services/authService';
 import AlertBanner from '../../components/common/AlertBanner';
+import ThemeToggle from '../../components/common/ThemeToggle';
 import { extractErrorMessage } from '../../utils/formatters';
 
 export default function ForgotPasswordPage({ initialStep = 'request' }) {
@@ -81,7 +82,10 @@ export default function ForgotPasswordPage({ initialStep = 'request' }) {
   };
 
   return (
-    <div className="flex min-h-screen flex-col justify-center bg-gradient-to-br from-slate-900 via-slate-800 to-emerald-950 px-4 py-12 sm:px-6 lg:px-8">
+    <div className="relative flex min-h-screen flex-col justify-center bg-gradient-to-br from-slate-900 via-slate-800 to-emerald-950 px-4 py-12 sm:px-6 lg:px-8">
+      <div className="absolute right-4 top-4 sm:right-6 sm:top-6">
+        <ThemeToggle variant="auth" />
+      </div>
       <div className="mx-auto w-full max-w-md">
         <div className="mb-8 text-center">
           <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-emerald-500 text-white shadow-lg shadow-emerald-500/30">

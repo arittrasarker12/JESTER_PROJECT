@@ -1,5 +1,6 @@
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { AuthProvider, useAuth } from './context/AuthContext';
+import { ThemeProvider } from './context/ThemeContext';
 import ProtectedRoute from './components/layout/ProtectedRoute';
 import { USER_ROLES } from './utils/constants';
 
@@ -36,7 +37,8 @@ function RootRedirect() {
 
 export function AppRoutes() {
   return (
-    <Routes>
+    <ThemeProvider>
+      <Routes>
       <Route path="/" element={<RootRedirect />} />
       <Route path="/login" element={<LoginPage />} />
       <Route path="/register" element={<RegisterPage />} />
@@ -172,7 +174,8 @@ export function AppRoutes() {
       />
 
       <Route path="*" element={<RootRedirect />} />
-    </Routes>
+      </Routes>
+    </ThemeProvider>
   );
 }
 
